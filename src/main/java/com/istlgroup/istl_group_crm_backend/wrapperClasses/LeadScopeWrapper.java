@@ -131,6 +131,9 @@ public class LeadScopeWrapper {
         // tell that its BOM predates the template it came from.
         private Long sourceTemplateId;
         private Integer templateVersion;
+        // Set instead when the lines came from a standard BOM for this exact capacity.
+        private Long standardBomId;
+        private Integer standardBomVersion;
     }
 
     /** PUT /leads/{leadId}/bom — whole-list replace. */

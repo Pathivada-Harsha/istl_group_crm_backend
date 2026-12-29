@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 // Resource/UrlResource no longer needed — files served from BLOB bytes directly
 import org.springframework.data.domain.Page;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -18,6 +19,7 @@ import com.istlgroup.istl_group_crm_backend.entity.VendorEntity;
 import com.istlgroup.istl_group_crm_backend.repo.ProjectRepository;
 import com.istlgroup.istl_group_crm_backend.repo.PurchaseOrderRepository;
 import com.istlgroup.istl_group_crm_backend.repo.VendorRepository;
+import com.istlgroup.istl_group_crm_backend.service.BillAttachmentService;
 import com.istlgroup.istl_group_crm_backend.service.BillService;
 import com.istlgroup.istl_group_crm_backend.service.ProjectAccessService;
 import com.istlgroup.istl_group_crm_backend.service.PurchaseOrderService;
@@ -49,6 +51,7 @@ public class BillController {
 
     private final ActingUserService actingUserService;   // acting identity, from the session
     private final BillService billService;
+    private final BillAttachmentService billAttachmentService;
     private final ProjectAccessService projectAccessService;
     private final VendorRepository vendorRepository;
     private final ProjectRepository projectRepository;
@@ -447,6 +450,83 @@ public class BillController {
                     .body(bytes);
         } catch (Exception e) {
             log.error("Error viewing file for bill: {}", id, e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    // =========================================================================
+    // MULTIPLE FILES — /bills/{id}/files
+    //   fileId is an attachment id, or "primary" for the bill's original document.
+    // =========================================================================
+
+    @GetMapping("/{id}/files")
+    public ResponseEntity<?> listBillFiles(@PathVariable Long id) {
+        try {
+            return ResponseEntity.ok(billAttachmentService.list(id));
+        } catch (RuntimeException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    /** Adds one or more files to the bill (multipart field "files", repeatable). */
+    @PostMapping("/{id}/files")
+    public ResponseEntity<?> addBillFiles(
+            @PathVariable Long id,
+            @RequestParam("files") List<MultipartFile> files,
+            @ActingUserId Long userId
+    ) {
+        try {
+            return ResponseEntity.ok(billAttachmentService.upload(id, files, userId));
+        } catch (RuntimeException e) {
+            log.error("Error attaching files to bill: {}", id, e);
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", e.getMessage()));
+        } catch (IOException e) {
+            log.error("Error attaching files to bill: {}", id, e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("error", "File upload failed"));
+        }
+    }
+
+    @GetMapping("/{id}/files/{fileId}/view")
+    public ResponseEntity<byte[]> viewBillAttachment(@PathVariable Long id, @PathVariable String fileId) {
+        return serveBillFile(id, fileId, true);
+    }
+
+    @GetMapping("/{id}/files/{fileId}/download")
+    public ResponseEntity<byte[]> downloadBillAttachment(@PathVariable Long id, @PathVariable String fileId) {
+        return serveBillFile(id, fileId, false);
+    }
+
+    @DeleteMapping("/{id}/files/{fileId}")
+    public ResponseEntity<?> deleteBillFile(
+            @PathVariable Long id,
+            @PathVariable String fileId,
+            @ActingUserId Long userId
+    ) {
+        try {
+            billAttachmentService.delete(id, fileId, userId);
+            return ResponseEntity.ok(Map.of("message", "File removed"));
+        } catch (RuntimeException e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    private ResponseEntity<byte[]> serveBillFile(Long id, String fileId, boolean inline) {
+        try {
+            BillAttachmentService.FileContent fc = billAttachmentService.content(id, fileId);
+            // Built rather than concatenated, so a name with quotes or non-ASCII
+            // characters still yields a valid header.
+            ContentDisposition cd = (inline ? ContentDisposition.inline() : ContentDisposition.attachment())
+                    .filename(fc.fileName(), java.nio.charset.StandardCharsets.UTF_8).build();
+            return ResponseEntity.ok()
+                    .contentType(MediaType.parseMediaType(
+                            fc.contentType() != null ? fc.contentType() : "application/octet-stream"))
+                    .header(HttpHeaders.CONTENT_DISPOSITION, cd.toString())
+                    .header(HttpHeaders.CONTENT_LENGTH, String.valueOf(fc.data().length))
+                    .body(fc.data());
+        } catch (RuntimeException e) {
+            return ResponseEntity.notFound().build();
+        } catch (Exception e) {
+            log.error("Error serving file {} of bill {}", fileId, id, e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
     }

@@ -741,6 +741,8 @@ public class ProjectDetailService {
         m.put("siteVisitField", l.getSiteVisitField());
         m.put("driverAttr", l.getDriverAttr());
         m.put("autoQty", l.getAutoQty() == null ? Boolean.TRUE : l.getAutoQty());
+        m.put("standardBomId", l.getStandardBomId());
+        m.put("standardBomVersion", l.getStandardBomVersion());
         // Pricing — gated.
         if (canSeeRates) {
             m.put("unitRate", l.getUnitRate());
@@ -815,6 +817,8 @@ public class ProjectDetailService {
                 b.setSiteVisitField(l.getSiteVisitField());
                 b.setDriverAttr(l.getDriverAttr());
                 b.setAutoQty(l.getAutoQty() == null ? Boolean.TRUE : l.getAutoQty());
+                b.setStandardBomId(l.getStandardBomId());
+                b.setStandardBomVersion(l.getStandardBomVersion());
                 b.setDeletedAt(null);
                 // Audit AFTER the save so a newly added line records its own id (§A3);
                 // before the save its id is still null and the row could only be traced

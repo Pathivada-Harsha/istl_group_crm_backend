@@ -16,6 +16,10 @@ public class PoDocumentRequest {
     private String poNo;
     // Document heading rendered at the top of the PDF. "PURCHASE ORDER" (default) or "WORK ORDER".
     private String docTitle;
+    // Work Orders: multi-line scope of work, printed above Pricing. Null/blank = section omitted.
+    private String scopeOfWork;
+    // Remembers the "include in PDF" checkbox in the saved payload; not read by the renderer.
+    private Boolean includeScopeOfWork;
     private String poDate;        // pre-formatted display string e.g. "11/06/2026"
     private String quoteRef;      // "NA" etc.
     private String quoteRefDate;

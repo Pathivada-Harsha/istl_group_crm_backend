@@ -9,6 +9,7 @@ import java.util.Map;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
 import com.istlgroup.istl_group_crm_backend.customException.CustomException;
 import com.istlgroup.istl_group_crm_backend.entity.ProjectPhaseEntity;
 import com.istlgroup.istl_group_crm_backend.service.BomProcurementGuard;
+import com.istlgroup.istl_group_crm_backend.service.BomPurchaseHistoryService;
 import com.istlgroup.istl_group_crm_backend.service.ProjectDetailService;
 import com.istlgroup.istl_group_crm_backend.service.ProjectScopeSuggestionService;
 import com.istlgroup.istl_group_crm_backend.service.ProjectStatsService;
@@ -47,6 +49,13 @@ public class ProjectDetailController {
     private ProjectScopeSuggestionService suggestionService;
 
     @Autowired
+    private BomPurchaseHistoryService bomPurchaseHistoryService;
+
+    /** Ceiling on how many (item, make) pairs one hint request may ask about — shared with the lead route. */
+    @Value("${bom.purchase-hint.max-pairs:200}")
+    private int maxHintPairs = 200;
+
+    @Autowired
     private ProjectStatsService projectStatsService;
 
     @Autowired
@@ -54,6 +63,9 @@ public class ProjectDetailController {
 
     @Autowired
     private com.istlgroup.istl_group_crm_backend.service.ProjectBomActualsService actualsService;
+
+    @Autowired
+    private com.istlgroup.istl_group_crm_backend.service.TenderPerformanceSecurityService securityService;
 
     // ── TECHNICAL SCOPE ──────────────────────────────────────────────────────
 
@@ -375,6 +387,20 @@ public class ProjectDetailController {
         catch (Exception e) { return err(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR); }
     }
 
+    /**
+     * Performance securities (PBGs) of the won tender this project came from — read-only
+     * here; they are recorded on the tender. {tender: null} when there is no source tender.
+     */
+    @GetMapping("/{projectUniqueId}/performance-securities")
+    public ResponseEntity<Map<String, Object>> performanceSecurities(
+            @PathVariable String projectUniqueId,
+            @ActingUserId Long userId,
+            @ActingUserRole String userRole) {
+        try {
+            return ok(securityService.forProject(projectUniqueId));
+        } catch (Exception e) { return err(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR); }
+    }
+
     // ── SITE LOCATION (Overview tab) ─────────────────────────────────────────
     @PatchMapping("/{projectUniqueId}/site-location")
     public ResponseEntity<Map<String, Object>> saveSiteLocation(
@@ -402,6 +428,29 @@ public class ProjectDetailController {
             return ok(detailService.getBom(projectUniqueId, canSeeRates(userRole)));
         } catch (CustomException e) { return err(e.getMessage(), HttpStatus.NOT_FOUND); }
         catch (Exception e) { return err(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR); }
+    }
+
+    /**
+     * Last-procured-cost hints for the Planned BOM — the project twin of
+     * {@code GET /leads/{id}/bom/purchase-hints}, same service and same shape. History
+     * is global (any past PO for that item + make), so the project only scopes the
+     * route. A role that may not see rates gets an empty map, as on the lead side.
+     */
+    @GetMapping("/{projectUniqueId}/bom/purchase-hints")
+    public ResponseEntity<Map<String, Object>> bomPurchaseHints(
+            @PathVariable String projectUniqueId,
+            @ActingUserRole String userRole,
+            @RequestParam(value = "pairs", required = false) String pairs) {
+        try {
+            List<BomPurchaseHistoryService.ItemVariantPair> parsed = BomPurchaseHistoryService.parsePairs(pairs);
+            if (parsed.size() > maxHintPairs) {
+                return err("Too many items requested (" + parsed.size() + " > " + maxHintPairs + ")",
+                        HttpStatus.BAD_REQUEST);
+            }
+            return ok(bomPurchaseHistoryService.hints(parsed, userRole));
+        } catch (Exception e) {
+            return err("Failed to load price hints: " + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+        }
     }
 
     /**

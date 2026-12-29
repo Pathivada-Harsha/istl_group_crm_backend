@@ -80,7 +80,16 @@ public class ScopeTemplateExpander {
         // subsequent save on its scope tab is rejected with no visible cause.
         LeadScopeTemplateEntity header = projectType == null ? null
                 : leadScopeTemplateRepo.findFirstByProjectTypeAndIsActiveTrueAndDeletedAtIsNull(projectType).orElse(null);
+        return expandTemplate(header, cap, siteVisit, wantScope, wantBom, warnings);
+    }
 
+    /**
+     * {@link #expand} for one given template header (null = none), active or not — the
+     * Templates screen uses it to copy a template's formula result into a standard BOM.
+     */
+    public TemplateExpansion expandTemplate(LeadScopeTemplateEntity header, CapacityInfo cap,
+                                            Map<String, String> siteVisit, boolean wantScope, boolean wantBom,
+                                            List<Map<String, Object>> warnings) {
         List<LeadBomTemplateItemEntity> templateBom = header == null ? List.of()
                 : leadBomTemplateItemRepo.findByTemplateIdAndDeletedAtIsNullOrderBySeqNoAscIdAsc(header.getId());
         List<LeadScopeTemplateItemEntity> templateScope = header == null ? List.of()

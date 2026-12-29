@@ -10,6 +10,9 @@ import org.springframework.web.bind.annotation.*;
 
 import com.istlgroup.istl_group_crm_backend.customException.CustomException;
 import com.istlgroup.istl_group_crm_backend.service.LeadAdminService;
+import com.istlgroup.istl_group_crm_backend.service.LeadStandardBomService;
+import com.istlgroup.istl_group_crm_backend.wrapperClasses.LeadTemplateWrapper.StandardBomCreateRequest;
+import com.istlgroup.istl_group_crm_backend.wrapperClasses.LeadTemplateWrapper.StandardBomSaveRequest;
 import com.istlgroup.istl_group_crm_backend.wrapperClasses.LeadTemplateWrapper.TemplateBomLinesRequest;
 import com.istlgroup.istl_group_crm_backend.wrapperClasses.LeadTemplateWrapper.TemplateHeaderRequest;
 import com.istlgroup.istl_group_crm_backend.wrapperClasses.LeadTemplateWrapper.TemplateScopeLinesRequest;
@@ -19,7 +22,7 @@ import lombok.RequiredArgsConstructor;
 /**
  * Admin CRUD for lead scope/BOM templates. Follows DropdownAdminController's
  * page=-1 sentinel (full list for form selects vs paged table). Gated in the UI
- * by the OFFICE_USE menu permission; no per-page server gate (same as the other
+ * by the MASTER_DATA menu permission; no per-page server gate (same as the other
  * /admin surfaces).
  */
 @RestController
@@ -28,6 +31,7 @@ import lombok.RequiredArgsConstructor;
 public class LeadAdminController {
 
     private final LeadAdminService service;
+    private final LeadStandardBomService standardBoms;
 
     @GetMapping
     public ResponseEntity<?> list(
@@ -93,6 +97,58 @@ public class LeadAdminController {
                                           @RequestBody TemplateBomLinesRequest body) {
         try {
             return ResponseEntity.ok(service.saveBomLines(id, body, userId));
+        } catch (CustomException e) {
+            return err(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+    }
+
+
+    // ── Standard BOMs by capacity ────────────────────────────────────────────
+
+    @GetMapping("/{id}/standard-boms")
+    public ResponseEntity<?> listStandardBoms(@PathVariable Long id) {
+        try {
+            return ResponseEntity.ok(standardBoms.list(id));
+        } catch (CustomException e) {
+            return err(HttpStatus.NOT_FOUND, e.getMessage());
+        }
+    }
+
+    @GetMapping("/{id}/standard-boms/{sbId}")
+    public ResponseEntity<?> getStandardBom(@PathVariable Long id, @PathVariable Long sbId) {
+        try {
+            return ResponseEntity.ok(standardBoms.get(id, sbId));
+        } catch (CustomException e) {
+            return err(HttpStatus.NOT_FOUND, e.getMessage());
+        }
+    }
+
+    @PostMapping("/{id}/standard-boms")
+    public ResponseEntity<?> createStandardBom(@PathVariable Long id, @ActingUserId Long userId,
+                                               @RequestBody StandardBomCreateRequest body) {
+        try {
+            return ResponseEntity.status(HttpStatus.CREATED).body(standardBoms.create(id, body, userId));
+        } catch (CustomException e) {
+            return err(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+    }
+
+    @PutMapping("/{id}/standard-boms/{sbId}")
+    public ResponseEntity<?> saveStandardBom(@PathVariable Long id, @PathVariable Long sbId,
+                                             @ActingUserId Long userId,
+                                             @RequestBody StandardBomSaveRequest body) {
+        try {
+            return ResponseEntity.ok(standardBoms.save(id, sbId, body, userId));
+        } catch (CustomException e) {
+            return err(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+    }
+
+    @DeleteMapping("/{id}/standard-boms/{sbId}")
+    public ResponseEntity<?> deleteStandardBom(@PathVariable Long id, @PathVariable Long sbId) {
+        try {
+            standardBoms.delete(id, sbId);
+            return ResponseEntity.noContent().build();
         } catch (CustomException e) {
             return err(HttpStatus.BAD_REQUEST, e.getMessage());
         }

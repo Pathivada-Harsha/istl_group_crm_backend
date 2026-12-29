@@ -229,6 +229,7 @@ public ResponseEntity<?> createPOFromQuotation(
             documentType,
             itemsData
         );
+        purchaseOrderService.applyScopeOfWork(po.getId(), (String) poRequest.get("scopeOfWork"));
 
         // Note: the service now links the PO to the quotation and sets the quotation status
         // (Partially Ordered / PO Created) based on remaining quantities — no separate call.
@@ -426,7 +427,8 @@ public ResponseEntity<?> createPurchaseOrder(
             vendorType,
             itemsData
         );
-        
+        purchaseOrderService.applyScopeOfWork(po.getId(), (String) poRequest.get("scopeOfWork"));
+
         // Upsert manual items into catalogue for future autocomplete
         upsertItemsToCatalogue(itemsData);
 
@@ -541,7 +543,11 @@ public ResponseEntity<?> updatePurchaseOrder(
             status,
             itemsData
         );
-        
+        // Only when sent, so an edit from a screen without the field never wipes it.
+        if (poRequest.containsKey("scopeOfWork")) {
+            purchaseOrderService.applyScopeOfWork(po.getId(), (String) poRequest.get("scopeOfWork"));
+        }
+
         // Upsert manual items into catalogue for future autocomplete
         upsertItemsToCatalogue(itemsData);
 

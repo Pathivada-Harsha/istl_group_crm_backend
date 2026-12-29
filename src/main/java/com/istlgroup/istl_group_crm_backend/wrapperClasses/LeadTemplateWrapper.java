@@ -127,4 +127,48 @@ public class LeadTemplateWrapper {
     public static class TemplateBomLinesRequest {
         private List<TemplateBomLineRequest> lines;
     }
+
+    // ── Standard BOMs by capacity ───────────────────────────────────────────────
+
+    /**
+     * POST /admin/lead-templates/{id}/standard-boms — a new capacity. {@code copyFrom} is
+     * NONE (empty), FORMULA (the template's formula result for this capacity) or STANDARD
+     * (another capacity's standard BOM, {@code copyFromStandardBomId}). The copy is made
+     * on the server.
+     */
+    @Data
+    public static class StandardBomCreateRequest {
+        private BigDecimal capacityKw;
+        private String copyFrom;
+        private Long copyFromStandardBomId;
+        private String notes;
+    }
+
+    /** A single fixed line of PUT …/standard-boms/{sbId}. */
+    @Data
+    public static class StandardBomLineRequest {
+        private Long id;
+        private String scopeActivity;
+        private String category;
+        private String itemName;
+        private Long bomItemId;
+        private Long variantId;
+        private String make;
+        private String specification;
+        private String unit;
+        private BigDecimal quantity;
+        private BigDecimal unitRate;
+        private String notes;
+    }
+
+    /**
+     * PUT …/standard-boms/{sbId} — whole-list replace of the lines and the optional
+     * capacity-specific scope (an empty scope list = use the template's scope).
+     */
+    @Data
+    public static class StandardBomSaveRequest {
+        private String notes;
+        private List<StandardBomLineRequest> lines;
+        private List<TemplateScopeLineRequest> scopeItems;
+    }
 }

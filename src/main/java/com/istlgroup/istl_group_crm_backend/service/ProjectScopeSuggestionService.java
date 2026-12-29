@@ -10,8 +10,11 @@ import org.springframework.stereotype.Service;
 
 import com.istlgroup.istl_group_crm_backend.customException.CustomException;
 import com.istlgroup.istl_group_crm_backend.entity.DropdownProjectEntity;
+import com.istlgroup.istl_group_crm_backend.entity.LeadScopeTemplateEntity;
+import com.istlgroup.istl_group_crm_backend.entity.LeadStandardBomEntity;
 import com.istlgroup.istl_group_crm_backend.entity.ProjectScopeEntity;
 import com.istlgroup.istl_group_crm_backend.repo.DropdownProjectRepository;
+import com.istlgroup.istl_group_crm_backend.repo.LeadScopeTemplateRepo;
 import com.istlgroup.istl_group_crm_backend.repo.ProjectScopeRepo;
 import com.istlgroup.istl_group_crm_backend.util.CapacityUtil;
 import com.istlgroup.istl_group_crm_backend.util.CapacityUtil.CapacityInfo;
@@ -37,6 +40,8 @@ public class ProjectScopeSuggestionService {
     @Autowired private DropdownProjectRepository projectRepo;
     @Autowired private ProjectScopeRepo scopeRepo;
     @Autowired private ScopeTemplateExpander expander;
+    @Autowired private LeadScopeTemplateRepo templateRepo;
+    @Autowired private LeadStandardBomService standardBomService;
 
     /**
      * @param target      "scope" | "bom" | "both" (default both)
@@ -66,6 +71,27 @@ public class ProjectScopeSuggestionService {
                 expander.expand(projectType, cap, siteVisit, wantScope, wantBom, warnings);
 
         Map<String, Object> data = new LinkedHashMap<>();
+
+        // A standard BOM kept for EXACTLY this capacity (kW) wins over the formula —
+        // the same priority as the lead suggestion.
+        LeadScopeTemplateEntity activeTemplate = ex.templateId == null ? null
+                : templateRepo.findByIdAndDeletedAtIsNull(ex.templateId).orElse(null);
+        LeadStandardBomEntity standard = standardBomService.match(activeTemplate, cap).orElse(null);
+        if (standard != null) {
+            ex.source = "STANDARD";
+            // The formula's sizing warnings no longer apply to a fixed BOM.
+            if (wantBom) {
+                warnings.clear();
+                ex.bomLines = standardBomService.suggestionBomLines(standard);
+            }
+            List<Map<String, Object>> standardScope = wantScope
+                    ? standardBomService.suggestionScope(standard) : List.of();
+            if (!standardScope.isEmpty()) ex.scopeItems = standardScope;
+            standardBomService.putSource(data, standard, !standardScope.isEmpty());
+        } else if (ex.hasTemplate && cap.isUsable() && cap.powerBased()) {
+            data.put("noStandardFor", cap.scaleBase().stripTrailingZeros().toPlainString());
+        }
+
         data.put("source", ex.source);
         data.put("hasTemplate", ex.hasTemplate);
         data.put("projectType", projectType);
@@ -85,7 +111,19 @@ public class ProjectScopeSuggestionService {
     public Map<String, Object> templateInfo(String projectUniqueId) throws CustomException {
         DropdownProjectEntity project = projectRepo.findByProjectUniqueId(projectUniqueId)
                 .orElseThrow(() -> new CustomException("Project not found: " + projectUniqueId));
-        return expander.templateInfo(project.getSubGroupName());
+        Map<String, Object> data = expander.templateInfo(project.getSubGroupName());
+
+        // Which BOM "Suggest" would use — a standard BOM for exactly this capacity, else
+        // the formula — so the empty Planned BOM can say so before anyone clicks.
+        ProjectScopeEntity scope = scopeRepo.findByProjectId(project.getId()).orElse(null);
+        CapacityInfo cap = CapacityUtil.parse(scope != null ? scope.getSystemCapacity() : null,
+                null, project.getSubGroupName());
+        data.put("capacityKw", cap.isUsable() ? cap.scaleBase() : null);
+        Long templateId = (Long) data.get("templateId");
+        LeadScopeTemplateEntity tpl = templateId == null ? null
+                : templateRepo.findByIdAndDeletedAtIsNull(templateId).orElse(null);
+        standardBomService.match(tpl, cap).ifPresent(sb -> standardBomService.putSource(data, sb, false));
+        return data;
     }
 
     private String displayCapacity(CapacityInfo cap) {

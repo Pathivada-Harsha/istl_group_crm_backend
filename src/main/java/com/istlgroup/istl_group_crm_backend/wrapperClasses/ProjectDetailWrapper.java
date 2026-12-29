@@ -163,6 +163,9 @@ public class ProjectDetailWrapper {
         private String siteVisitField;
         private BigDecimal driverAttr;
         private Boolean autoQty;
+        // The standard BOM (by capacity) this line was copied from, and its version.
+        private Long standardBomId;
+        private Integer standardBomVersion;
     }
 
     @Data

@@ -19,8 +19,10 @@ import com.istlgroup.istl_group_crm_backend.customException.CustomException;
 import com.istlgroup.istl_group_crm_backend.entity.TenderEntity;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.istlgroup.istl_group_crm_backend.service.TenderExcelService;
+import com.istlgroup.istl_group_crm_backend.service.TenderPerformanceSecurityService;
 import com.istlgroup.istl_group_crm_backend.service.TenderService;
 import com.istlgroup.istl_group_crm_backend.service.tender.TenderExcelOptions;
+import com.istlgroup.istl_group_crm_backend.wrapperClasses.TenderPerformanceSecurityWrapper;
 import com.istlgroup.istl_group_crm_backend.wrapperClasses.TenderWrapper;
 
 import jakarta.servlet.http.HttpSession;
@@ -43,6 +45,9 @@ public class TenderController {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private TenderPerformanceSecurityService securityService;
 
     @GetMapping("/getAll")
     public ResponseEntity<Map<String, Object>> getAll(@ActingUserId Long userId, @ActingUserRole String userRole) {
@@ -214,6 +219,120 @@ public class TenderController {
                     .contentType(MediaType.parseMediaType(mime))
                     .contentLength(t.getSourcePdfData().length)
                     .body(t.getSourcePdfData());
+        } catch (CustomException e) {
+            return ResponseEntity.notFound().build();
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    // ── Performance Security / PBG (won tenders; several per tender) ──
+
+    @GetMapping("/{id}/securities")
+    public ResponseEntity<Map<String, Object>> listSecurities(
+            @PathVariable Long id, @ActingUserId Long userId, @ActingUserRole String userRole) {
+        try {
+            Map<String, Object> res = new HashMap<>();
+            res.put("success", true);
+            res.put("data", securityService.list(id, userId, userRole));
+            return ResponseEntity.ok(res);
+        } catch (CustomException e) {
+            return error(e.getMessage(), HttpStatus.NOT_FOUND);
+        } catch (Exception e) {
+            return error("Failed to load performance securities: " + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    @PostMapping("/{id}/securities")
+    public ResponseEntity<Map<String, Object>> createSecurity(
+            @PathVariable Long id,
+            @RequestBody TenderPerformanceSecurityWrapper request,
+            @ActingUserId Long userId,
+            @ActingUserRole String userRole) {
+        try {
+            Map<String, Object> res = new HashMap<>();
+            res.put("success", true);
+            res.put("message", "Performance security added");
+            res.put("data", securityService.create(id, request, userId, userRole));
+            return ResponseEntity.status(HttpStatus.CREATED).body(res);
+        } catch (CustomException e) {
+            return error(e.getMessage(), HttpStatus.BAD_REQUEST);
+        } catch (Exception e) {
+            return error("Failed to add performance security: " + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    @PutMapping("/securities/{sid}")
+    public ResponseEntity<Map<String, Object>> updateSecurity(
+            @PathVariable Long sid,
+            @RequestBody TenderPerformanceSecurityWrapper request,
+            @ActingUserId Long userId,
+            @ActingUserRole String userRole) {
+        try {
+            Map<String, Object> res = new HashMap<>();
+            res.put("success", true);
+            res.put("message", "Performance security updated");
+            res.put("data", securityService.update(sid, request, userId, userRole));
+            return ResponseEntity.ok(res);
+        } catch (CustomException e) {
+            return error(e.getMessage(), HttpStatus.BAD_REQUEST);
+        } catch (Exception e) {
+            return error("Failed to update performance security: " + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    @DeleteMapping("/securities/{sid}")
+    public ResponseEntity<Map<String, Object>> deleteSecurity(
+            @PathVariable Long sid, @ActingUserId Long userId, @ActingUserRole String userRole) {
+        try {
+            securityService.delete(sid, userId, userRole);
+            Map<String, Object> res = new HashMap<>();
+            res.put("success", true);
+            res.put("message", "Performance security deleted");
+            return ResponseEntity.ok(res);
+        } catch (CustomException e) {
+            return error(e.getMessage(), HttpStatus.NOT_FOUND);
+        } catch (Exception e) {
+            return error("Failed to delete performance security: " + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    @PostMapping(value = "/securities/{sid}/file", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Map<String, Object>> uploadSecurityFile(
+            @PathVariable Long sid,
+            @RequestParam("file") MultipartFile file,
+            @ActingUserId Long userId,
+            @ActingUserRole String userRole) {
+        try {
+            Map<String, Object> res = new HashMap<>();
+            res.put("success", true);
+            res.put("message", "File stored");
+            res.put("data", securityService.uploadFile(sid, file, userId, userRole));
+            return ResponseEntity.ok(res);
+        } catch (CustomException e) {
+            return error(e.getMessage(), HttpStatus.BAD_REQUEST);
+        } catch (Exception e) {
+            return error("Failed to store file: " + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    @GetMapping("/securities/{sid}/file")
+    public ResponseEntity<byte[]> downloadSecurityFile(
+            @PathVariable Long sid,
+            @RequestParam(value = "forceDownload", defaultValue = "false") boolean forceDownload,
+            @ActingUserId Long userId,
+            @ActingUserRole String userRole) {
+        try {
+            Map<String, Object> f = securityService.getFile(sid, userId, userRole);
+            String mime = (String) f.get("fileType");
+            byte[] data = (byte[]) f.get("data");
+            boolean inline = !forceDownload && isInlineMimeType(mime);
+            String disposition = (inline ? "inline" : "attachment") + "; filename=\"" + f.get("fileName") + "\"";
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, disposition)
+                    .contentType(MediaType.parseMediaType(mime))
+                    .contentLength(data.length)
+                    .body(data);
         } catch (CustomException e) {
             return ResponseEntity.notFound().build();
         } catch (Exception e) {

@@ -145,6 +145,10 @@ public class PurchaseOrderEntity {
     @Column(name = "document_type", length = 20)
     private String documentType;
 
+    // Free-text, multi-line scope of work. Work Orders only (null on Purchase Orders).
+    @Column(name = "scope_of_work", columnDefinition = "TEXT")
+    private String scopeOfWork;
+
     @Column(name = "created_by")
     private Long createdBy;
     

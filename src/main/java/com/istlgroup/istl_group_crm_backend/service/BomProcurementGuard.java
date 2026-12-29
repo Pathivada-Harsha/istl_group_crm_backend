@@ -93,7 +93,45 @@ public class BomProcurementGuard {
             BigDecimal quantity,
             Long       bomLineId,   // supplied by the picker; null for hand-typed lines
             Long       bomItemId,
-            Long       variantId) {}
+            Long       variantId,
+            // false for lines the buyer added by hand or loaded from the order book:
+            // still resolved and counted against the BOM, but never blocked. Lets old
+            // projects whose BOM was never fully planned keep raising POs / WOs.
+            boolean    bomEnforced) {
+
+        /** Enforced line — every caller that predates per-line sources. */
+        public DocLine(int lineNo, String itemName, String make, String unit, BigDecimal quantity,
+                       Long bomLineId, Long bomItemId, Long variantId) {
+            this(lineNo, itemName, make, unit, quantity, bomLineId, bomItemId, variantId, true);
+        }
+    }
+
+    /**
+     * Item sources the PO form sends per line ({@code source} in the item map, stored in
+     * {@code purchase_order_items.item_source}). Only {@link #SOURCE_MANUAL} and
+     * {@link #SOURCE_ORDER_BOOK} are exempt from blocking; a missing source is enforced.
+     */
+    public static final String SOURCE_BOM        = "BOM";
+    public static final String SOURCE_QUOTATION  = "QUOTATION";
+    public static final String SOURCE_ORDER_BOOK = "ORDER_BOOK";
+    public static final String SOURCE_MANUAL     = "MANUAL";
+
+    /** Normalised source from a raw item map value, or null when absent/unknown. */
+    public static String normaliseSource(Object raw) {
+        String s = str(raw);
+        if (s == null) return null;
+        s = s.trim().toUpperCase().replace('-', '_').replace(' ', '_');
+        if (s.equals("ORDERBOOK")) s = SOURCE_ORDER_BOOK;
+        return switch (s) {
+            case SOURCE_BOM, SOURCE_QUOTATION, SOURCE_ORDER_BOOK, SOURCE_MANUAL -> s;
+            default -> null;
+        };
+    }
+
+    /** Manual and order-book lines are never blocked by the BOM. */
+    public static boolean isBomEnforcedSource(String source) {
+        return !(SOURCE_MANUAL.equals(source) || SOURCE_ORDER_BOOK.equals(source));
+    }
 
     /** One offending BOM line, naming EVERY document line that contributed. */
     public record Violation(
@@ -285,6 +323,7 @@ public class BomProcurementGuard {
         for (DocLine l : lines) {
             if (resolved.get(l.lineNo()).hit() != null) continue;   // matched something
             if (lenient.contains(l.lineNo())) continue;             // matched nothing, but untouched
+            if (!l.bomEnforced()) continue;                         // manual / order-book line
             boolean dangling = danglingLines.contains(l.lineNo());
             PurchaseOrderItemEntity prior = persisted.get(l.lineNo());
             boolean legacyRaised = prior != null && prior.getBomMatch() == null
@@ -320,13 +359,16 @@ public class BomProcurementGuard {
         Map<Long, BigDecimal>    requested    = new LinkedHashMap<>();
         Map<Long, List<Integer>> strictLines  = new LinkedHashMap<>();
         Map<Long, List<Integer>> lenientLines = new LinkedHashMap<>();
+        Map<Long, List<Integer>> exemptLines  = new LinkedHashMap<>();
 
         for (DocLine l : lines) {
             Long id = lineIds.get(l.lineNo());
             if (id == null) continue;                       // unmatched — already reported above
             requested.merge(id, nz(l.quantity()), BigDecimal::add);
-            (lenient.contains(l.lineNo()) ? lenientLines : strictLines)
-                    .computeIfAbsent(id, k -> new ArrayList<>()).add(l.lineNo());
+            // Manual / order-book lines count toward the total but are never blamed.
+            Map<Long, List<Integer>> bucket = lenient.contains(l.lineNo()) ? lenientLines
+                    : !l.bomEnforced() ? exemptLines : strictLines;
+            bucket.computeIfAbsent(id, k -> new ArrayList<>()).add(l.lineNo());
         }
 
         for (Map.Entry<Long, BigDecimal> e : requested.entrySet()) {
@@ -341,15 +383,19 @@ public class BomProcurementGuard {
             if (excess.compareTo(BigDecimal.ZERO) <= 0) continue;
 
             List<Integer> legacyLn = lenientLines.getOrDefault(e.getKey(), List.of());
+            List<Integer> exemptLn = exemptLines.getOrDefault(e.getKey(), List.of());
             violations.add(new Violation("EXCEEDS_BOM", strict, b.getItemName(), b.getId(),
                     bomQty, prior, req, excess,
                     String.format(
-                        "%s — BOM %s, already ordered %s (includes Draft POs), this order requests %s%s%s. Over by %s.",
+                        "%s — BOM %s, already ordered %s (includes Draft POs), this order requests %s%s%s%s. Over by %s.",
                         b.getItemName(), plain(bomQty), plain(prior), plain(req),
                         strict.size() > 1 ? " across lines " + join(strict) : "",
                         legacyLn.isEmpty() ? ""
                             : " (including " + plain(sumOf(lines, legacyLn)) + " on pre-BOM line "
                               + join(legacyLn) + ", which still consumes the BOM)",
+                        exemptLn.isEmpty() ? ""
+                            : " (including " + plain(sumOf(lines, exemptLn)) + " on manual / order-book line "
+                              + join(exemptLn) + ", which still consumes the BOM)",
                         plain(excess))));
         }
 
@@ -457,7 +503,8 @@ public class BomProcurementGuard {
                     dec(m.get("quantity")),
                     lng(m.get("bomLineId")),
                     lng(m.get("bomItemId")),
-                    lng(m.get("variantId"))));
+                    lng(m.get("variantId")),
+                    isBomEnforcedSource(normaliseSource(m.get("source")))));
         }
         return out;
     }

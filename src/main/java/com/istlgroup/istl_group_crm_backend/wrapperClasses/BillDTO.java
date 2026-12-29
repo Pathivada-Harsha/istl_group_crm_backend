@@ -69,6 +69,8 @@ public class BillDTO {
     private Long billFileSize;
     /** True when a document exists, whether stored as a BLOB (new uploads) or on disk (legacy path). */
     private Boolean hasFile;
+    /** Every document on the bill: the primary file (if any) plus its attachments. */
+    private Integer fileCount;
     
     // Notes
     private String notes;

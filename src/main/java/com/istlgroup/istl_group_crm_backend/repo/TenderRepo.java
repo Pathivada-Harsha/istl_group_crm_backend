@@ -23,4 +23,6 @@ public interface TenderRepo extends JpaRepository<TenderEntity, Long> {
     List<TenderEntity> findByStatusAndDeletedAtIsNull(String status);
 
     List<TenderEntity> findByFinancialYearAndDeletedAtIsNull(String financialYear);
+
+    Optional<TenderEntity> findFirstByProjectIdAndDeletedAtIsNull(String projectId);
 }

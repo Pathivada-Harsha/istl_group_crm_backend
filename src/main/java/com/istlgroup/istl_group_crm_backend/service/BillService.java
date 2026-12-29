@@ -56,6 +56,7 @@ import java.util.stream.Collectors;
 public class BillService {
 
     private final BillRepository billRepository;
+    private final com.istlgroup.istl_group_crm_backend.repo.BillAttachmentRepository billAttachmentRepository;
     private final BillItemRepository billItemRepository;
     private final BillPaymentRepository billPaymentRepository;
     private final VendorRepository vendorRepository;
@@ -68,7 +69,7 @@ public class BillService {
     private final RoleHierarchyRepo roleHierarchyRepo;
     private final WarehouseRepository warehouseRepository;
     private static final String UPLOAD_DIR = "uploads/bills/";
-    private static final long MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+    static final long MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB — also BillAttachmentService
 
     // =========================================================================
     // GET / LIST
@@ -111,13 +112,10 @@ public class BillService {
             boolean hasAccessibleProjects = accessibleProjectIds != null && !accessibleProjectIds.isEmpty();
 
             if (hasAccessibleProjects) {
-                if (subGroupId != null && !subGroupId.isEmpty()) {
-                    bills = billRepository.findByGroupSubGroupAndAccessibleProjects(groupId, subGroupId, accessibleProjectIds, pageable);
-                } else if (groupId != null && !groupId.isEmpty()) {
-                    bills = billRepository.findByGroupIdAndAccessibleProjects(groupId, accessibleProjectIds, pageable);
-                } else {
-                    bills = billRepository.findByAccessibleProjects(accessibleProjectIds, pageable);
-                }
+                String groupF    = (groupId    != null && !groupId.isEmpty())    ? groupId    : null;
+                String subGroupF = (subGroupId != null && !subGroupId.isEmpty()) ? subGroupId : null;
+                bills = billRepository.findAccessibleWithFilters(accessibleProjectIds, groupF, subGroupF,
+                        status, vendorId, poId, searchTerm, fromDate, toDate, pageable);
             } else {
                 if (subGroupId != null && !subGroupId.isEmpty()) {
                     bills = billRepository.findBySubGroupWithFilters(groupId, subGroupId, status, vendorId, poId, searchTerm, fromDate, toDate, pageable);
@@ -232,7 +230,10 @@ public class BillService {
         dto.setBillFileName(bill.getBillFileName());
         dto.setBillFileSize(bill.getBillFileSize());
         dto.setBillFilePath(bill.getBillFilePath());
-        dto.setHasFile(hasStoredFile(bill));
+        // Primary file on the bill row, plus any extra attachments.
+        int fileCount = (hasStoredFile(bill) ? 1 : 0) + (int) billAttachmentRepository.countByBillId(bill.getId());
+        dto.setFileCount(fileCount);
+        dto.setHasFile(fileCount > 0);
 
         if ("WAREHOUSE".equalsIgnoreCase(bill.getSourceType())) {
             if (bill.getWarehouseId() != null) {
@@ -958,7 +959,10 @@ public class BillService {
         dto.setBillFilePath(bill.getBillFilePath());
         dto.setBillFileName(bill.getBillFileName());
         dto.setBillFileSize(bill.getBillFileSize());
-        dto.setHasFile(hasStoredFile(bill));
+        // Primary file on the bill row, plus any extra attachments.
+        int fileCount = (hasStoredFile(bill) ? 1 : 0) + (int) billAttachmentRepository.countByBillId(bill.getId());
+        dto.setFileCount(fileCount);
+        dto.setHasFile(fileCount > 0);
         dto.setUploadedOn(bill.getUploadedOn());
         dto.setCreatedAt(bill.getCreatedAt());
         dto.setUpdatedAt(bill.getUpdatedAt());
@@ -1089,7 +1093,7 @@ public class BillService {
         return prefix + String.format("%03d", nextNumber);
     }
 
-    private boolean isValidFileType(String contentType) {
+    static boolean isValidFileType(String contentType) {
         return contentType != null && (
                 contentType.equals("application/pdf") ||
                 contentType.equals("image/png")       ||

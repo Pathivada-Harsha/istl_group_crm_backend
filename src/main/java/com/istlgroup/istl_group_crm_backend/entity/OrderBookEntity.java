@@ -31,6 +31,11 @@ public class OrderBookEntity {
     @Column(name = "lead_id")
     private Long leadId;
 
+    // The won tender this order came from — set from customers.source_tender_id
+    // at create, never from the request.
+    @Column(name = "tender_id")
+    private Long tenderId;
+
     // Grouping
     @Column(name = "group_name")
     private String groupName;

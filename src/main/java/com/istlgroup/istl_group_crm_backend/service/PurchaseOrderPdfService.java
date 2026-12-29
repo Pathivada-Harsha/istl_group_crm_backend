@@ -108,6 +108,7 @@ public class PurchaseOrderPdfService {
                     .setTextAlignment(TextAlignment.CENTER).setMarginBottom(8));
 
             addHeaderGrid(doc, r, bold, normal);
+            addScopeOfWork(doc, r, bold, normal);
 
             doc.add(new Paragraph("Pricing:").setFont(bold).setFontSize(10).setMarginTop(8).setMarginBottom(2));
             addPricingTable(doc, r, bold, normal);
@@ -448,6 +449,25 @@ public class PurchaseOrderPdfService {
         if (notBlank(r.getBankIfsc()))        sb.append("IFSC: ").append(r.getBankIfsc());
         block.add(p(sb.toString(), normal, 9));
         doc.add(block);
+    }
+
+    /** Work Orders: the scope of work, line breaks kept. Nothing is drawn when it is blank. */
+    private void addScopeOfWork(Document doc, PoDocumentRequest r, PdfFont bold, PdfFont normal) {
+        if (!notBlank(r.getScopeOfWork())) return;
+        String[] lines = r.getScopeOfWork().trim().replace("\r\n", "\n").split("\n", -1);
+        // Keep the heading with the first line so it never sits alone at a page foot.
+        Div head = new Div().setKeepTogether(true).setMarginTop(8);
+        head.add(new Paragraph("Scope of Work:").setFont(bold).setFontSize(10).setMarginBottom(2));
+        head.add(scopeLine(lines[0], normal));
+        doc.add(head);
+        for (int i = 1; i < lines.length; i++) doc.add(scopeLine(lines[i], normal));
+    }
+
+    private Paragraph scopeLine(String line, PdfFont normal) {
+        // A non-breaking space keeps blank lines from collapsing to zero height.
+        String text = line.isBlank() ? " " : line;
+        return new Paragraph(text).setFont(normal).setFontSize(9).setMarginTop(0).setMarginBottom(1)
+                .setMultipliedLeading(1.1f);
     }
 
     private void addTerms(Document doc, PoDocumentRequest r, PdfFont bold, PdfFont normal) {

@@ -344,7 +344,7 @@ public class LeadAdminService {
      *   <li>Anything else → rejected, stating the actual total.</li>
      * </ul>
      */
-    private void normaliseScopeWeights(List<TemplateScopeLineRequest> lines) throws CustomException {
+    public void normaliseScopeWeights(List<TemplateScopeLineRequest> lines) throws CustomException {
         if (lines.isEmpty()) return;
 
         boolean allNull = true;

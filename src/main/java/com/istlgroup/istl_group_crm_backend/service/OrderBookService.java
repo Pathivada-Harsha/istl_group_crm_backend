@@ -114,6 +114,9 @@ public class OrderBookService {
     @Autowired
     private ProjectLeadSeedService projectLeadSeedService;
 
+    @Autowired
+    private com.istlgroup.istl_group_crm_backend.repo.TenderRepo tenderRepo;
+
     /**
      * Walks up the user→manager chain and grants project access to each
      * manager who has a manager-tier role (level 3, e.g. SALES_MANAGER).
@@ -492,13 +495,15 @@ public class OrderBookService {
     public OrderBookWrapper createOrderBook(OrderBookRequestWrapper request, Long createdBy)
             throws CustomException {
 
-        if (!customersRepo.existsById(request.getCustomerId())) {
-            throw new CustomException("Customer not found");
-        }
+        CustomersEntity customer = customersRepo.findById(request.getCustomerId())
+            .orElseThrow(() -> new CustomException("Customer not found"));
 
         OrderBookEntity orderBook = new OrderBookEntity();
         orderBook.setOrderBookNo("TEMP-" + java.util.UUID.randomUUID().toString().substring(0, 8));
         orderBook.setCustomerId(request.getCustomerId());
+        // A won tender creates its own client (TenderService.activateClient), so the
+        // client's source tender is this order's tender. Null for ordinary clients.
+        orderBook.setTenderId(customer.getSourceTenderId());
         orderBook.setProposalId(request.getProposalId());
         // The lead comes from the proposal, never from the request body.
         orderBook.setLeadId(resolveLeadIdFromProposal(request.getProposalId()));
@@ -651,6 +656,7 @@ public class OrderBookService {
                 projectService.createProjectFromOrderBook(saved, customer.getName());
             saved.setProjectId(project.getProjectUniqueId());
             orderBookRepo.save(saved);
+            linkTenderToProject(saved);
             log.info("Auto-created project {} for order book {}",
                 project.getProjectUniqueId(), saved.getOrderBookNo());
 
@@ -819,6 +825,7 @@ public class OrderBookService {
             projectService.createProjectFromOrderBook(orderBook, customer.getName());
         orderBook.setProjectId(project.getProjectUniqueId());
         orderBookRepo.save(orderBook);
+        linkTenderToProject(orderBook);
 
         try {
             projectStatsService.recalculateProjectStats(project.getProjectUniqueId());
@@ -852,10 +859,34 @@ public class OrderBookService {
                 log.warn("Could not delete project {} for order book {}: {}",
                     orderBook.getProjectId(), orderBook.getOrderBookNo(), e.getMessage());
             }
+            // The project is gone — don't leave the tender pointing at it.
+            if (orderBook.getTenderId() != null) {
+                tenderRepo.findByIdAndDeletedAtIsNull(orderBook.getTenderId()).ifPresent(t -> {
+                    if (orderBook.getProjectId().equals(t.getProjectId())) {
+                        t.setProjectId(null);
+                        tenderRepo.save(t);
+                    }
+                });
+            }
         }
 
         orderBook.setDeletedAt(LocalDateTime.now());
         orderBookRepo.save(orderBook);
+    }
+
+    /**
+     * Point the order's tender at the project it just got, so the tender shows its
+     * project and the project shows the tender's performance securities. A tender
+     * already linked to a project keeps that one.
+     */
+    private void linkTenderToProject(OrderBookEntity ob) {
+        if (ob.getTenderId() == null || ob.getProjectId() == null) return;
+        tenderRepo.findByIdAndDeletedAtIsNull(ob.getTenderId()).ifPresent(t -> {
+            if (t.getProjectId() == null || t.getProjectId().isBlank()) {
+                t.setProjectId(ob.getProjectId());
+                tenderRepo.save(t);
+            }
+        });
     }
 
     // ─────────────────────────────────────────────────────────────────────────

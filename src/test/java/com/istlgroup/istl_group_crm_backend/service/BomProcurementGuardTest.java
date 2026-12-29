@@ -165,6 +165,52 @@ class BomProcurementGuardTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════════
+    //  Manual / order-book lines are never blocked (still counted)
+    // ═════════════════════════════════════════════════════════════════════════
+
+    private static DocLine exempt(int no, String name, String qty) {
+        return new DocLine(no, name, null, "Nos", new BigDecimal(qty), null, null, null, false);
+    }
+
+    @Test
+    void manualOrOrderBookLineOffTheBomIsAllowed() {
+        bomIs(bomLine(1, "PV Module 540Wp", "20"));
+        CheckResult r = guard.check(PUID, List.of(exempt(1, "installation", "10")), null, Mode.BLOCK);
+        assertTrue(r.ok(), "an off-BOM manual / order-book line must not block: " + r.violations());
+    }
+
+    @Test
+    void manualLineOverTheBomQuantityIsAllowed() {
+        bomIs(bomLine(1, "PV Module 540Wp", "20"));
+        CheckResult r = guard.check(PUID, List.of(exempt(1, "PV Module 540Wp", "50")), null, Mode.BLOCK);
+        assertTrue(r.ok(), "a manual line over the BOM quantity must not block: " + r.violations());
+        assertEquals(1L, r.bomLineIdByLine().get(1), "it still resolves, so it still consumes the BOM");
+    }
+
+    @Test
+    void manualLineStillCountsTowardABomPickedLinesCap() {
+        bomIs(bomLine(1, "PV Module 540Wp", "20"));
+        CheckResult r = guard.check(PUID,
+                List.of(exempt(1, "PV Module 540Wp", "15"), linked(2, "PV Module 540Wp", "10", 1L)),
+                null, Mode.BLOCK);
+        Violation v = only(r);
+        assertEquals("EXCEEDS_BOM", v.code());
+        assertEquals(List.of(2), v.lineNos(), "only the BOM-picked line is blamed");
+    }
+
+    @Test
+    void sourceParsingExemptsOnlyManualAndOrderBook() {
+        List<DocLine> lines = BomProcurementGuard.fromPoItemMaps(List.of(
+                java.util.Map.of("itemName", "a", "quantity", "1", "source", "MANUAL"),
+                java.util.Map.of("itemName", "b", "quantity", "1", "source", "ORDER_BOOK"),
+                java.util.Map.of("itemName", "c", "quantity", "1", "source", "BOM"),
+                java.util.Map.of("itemName", "d", "quantity", "1", "source", "QUOTATION"),
+                java.util.Map.of("itemName", "e", "quantity", "1")));
+        assertEquals(List.of(false, false, true, true, true),
+                lines.stream().map(DocLine::bomEnforced).toList());
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
     //  §6.2 quantity  (acceptance checks 5, 6, 7)
     // ═════════════════════════════════════════════════════════════════════════
 

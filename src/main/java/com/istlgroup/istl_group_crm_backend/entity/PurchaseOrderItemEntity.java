@@ -99,6 +99,14 @@ public class PurchaseOrderItemEntity {
     @Column(name = "bom_match", length = 12)
     private String bomMatch;
 
+    /**
+     * Where the line came from on the PO form: BOM | QUOTATION | ORDER_BOOK | MANUAL.
+     * MANUAL and ORDER_BOOK lines are never blocked by the project BOM (still counted).
+     * NULL = written before sources were recorded.
+     */
+    @Column(name = "item_source", length = 20)
+    private String itemSource;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
     

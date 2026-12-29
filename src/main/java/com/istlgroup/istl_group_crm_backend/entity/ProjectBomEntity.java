@@ -112,6 +112,13 @@ public class ProjectBomEntity {
     @Column(name = "auto_qty")
     private Boolean autoQty = Boolean.TRUE;
 
+    /** The standard BOM (by capacity) this line was copied from, and its version. A copy, never re-synced. */
+    @Column(name = "standard_bom_id")
+    private Long standardBomId;
+
+    @Column(name = "standard_bom_version")
+    private Integer standardBomVersion;
+
     // ── Audit ────────────────────────────────────────────────────────────────
     @Column(name = "created_by")
     private Long createdBy;

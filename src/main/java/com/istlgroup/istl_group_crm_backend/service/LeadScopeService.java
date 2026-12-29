@@ -27,6 +27,7 @@ import com.istlgroup.istl_group_crm_backend.entity.LeadBudgetItemEntity;
 import com.istlgroup.istl_group_crm_backend.entity.LeadScopeEntity;
 import com.istlgroup.istl_group_crm_backend.entity.LeadScopeItemEntity;
 import com.istlgroup.istl_group_crm_backend.entity.LeadScopeTemplateEntity;
+import com.istlgroup.istl_group_crm_backend.entity.LeadStandardBomEntity;
 import com.istlgroup.istl_group_crm_backend.entity.LeadScopeTemplateItemEntity;
 import com.istlgroup.istl_group_crm_backend.entity.LeadsEntity;
 import com.istlgroup.istl_group_crm_backend.entity.ScopeActivitySuggestionEntity;
@@ -145,6 +146,9 @@ public class LeadScopeService {
 
     @Autowired
     private ScopeSubItems scopeSubItems;
+
+    @Autowired
+    private LeadStandardBomService standardBomService;
 
     // ─────────────────────────────────────────────────────────────────────────
     // AUTH
@@ -644,6 +648,24 @@ public class LeadScopeService {
         }
         m.put("reviewHint", reviewHint);
         m.put("changedExamples", changedExamples);
+
+        // Lines copied from a standard BOM (by capacity) carry no basis and no
+        // template stamp, so everything above leaves them alone. They are compared
+        // with the standard BOM as it is today instead — the OLDEST copied version,
+        // for the same reason as above.
+        Long standardBomId = null;
+        Integer standardVersion = null;
+        for (LeadBomEntity l : lines) {
+            if (l.getStandardBomId() == null) continue;
+            if (standardBomId == null || (l.getStandardBomVersion() != null
+                    && (standardVersion == null || l.getStandardBomVersion() < standardVersion))) {
+                standardBomId = l.getStandardBomId();
+                standardVersion = l.getStandardBomVersion();
+            }
+        }
+        Map<String, Object> standard = standardBomService.copyStatus(standardBomId, standardVersion);
+        m.put("kind", standard != null ? "STANDARD" : "TEMPLATE");
+        m.put("standard", standard);
         return m;
     }
 
@@ -809,6 +831,8 @@ public class LeadScopeService {
             line.setAutoQty(r.getAutoQty() == null ? Boolean.TRUE : r.getAutoQty());
             line.setSourceTemplateId(r.getSourceTemplateId());
             line.setTemplateVersion(r.getTemplateVersion());
+            line.setStandardBomId(r.getStandardBomId());
+            line.setStandardBomVersion(r.getStandardBomVersion());
 
             // A null quantity is stored as null, not coerced to zero: a line that
             // could not be sized has to come back blank on reload, or the reason
@@ -1090,7 +1114,9 @@ public class LeadScopeService {
         // Mining a similar past job is only the BOOTSTRAP for project types that
         // don't have a template yet.
         boolean hasTemplate = !templateBom.isEmpty() || !templateScope.isEmpty();
-        MiningResult mined = (!hasTemplate && cap.isUsable())
+        // Ahead of both: a standard BOM kept for EXACTLY this capacity (kW).
+        LeadStandardBomEntity standard = standardBomService.match(activeTemplate, cap).orElse(null);
+        MiningResult mined = (standard == null && !hasTemplate && cap.isUsable())
                 ? findNearestPastBom(projectType, leadId, cap) : null;
 
         Map<String, Object> data = new LinkedHashMap<>();
@@ -1098,7 +1124,20 @@ public class LeadScopeService {
         List<Map<String, Object>> bomLines = new ArrayList<>();
         String source;
 
-        if (hasTemplate) {
+        if (standard != null) {
+            source = "STANDARD";
+            List<Map<String, Object>> standardScope = wantScope
+                    ? standardBomService.suggestionScope(standard) : List.of();
+            if (wantScope) {
+                scopeItems = !standardScope.isEmpty() ? standardScope
+                        : resolveTemplateScope(templateScope, templateBom);
+            }
+            if (wantBom) bomLines = standardBomService.suggestionBomLines(standard);
+            standardBomService.putSource(data, standard, !standardScope.isEmpty());
+        } else if (hasTemplate) {
+            // Says "no standard BOM for this capacity" on the banner when the
+            // formula template stood in for one.
+            if (cap.isUsable() && cap.powerBased()) data.put("noStandardFor", cap.scaleBase().stripTrailingZeros().toPlainString());
             source = "TEMPLATE";
             if (wantScope) scopeItems = resolveTemplateScope(templateScope, templateBom);
             if (wantBom) {
@@ -1359,6 +1398,8 @@ public class LeadScopeService {
         m.put("autoQty", l.getAutoQty() == null ? Boolean.TRUE : l.getAutoQty());
         m.put("sourceTemplateId", l.getSourceTemplateId());
         m.put("templateVersion", l.getTemplateVersion());
+        m.put("standardBomId", l.getStandardBomId());
+        m.put("standardBomVersion", l.getStandardBomVersion());
         putDriverAttrNaming(m, l.getBasis(), l.getBomItemId());
         return m;
     }

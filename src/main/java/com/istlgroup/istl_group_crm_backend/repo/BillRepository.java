@@ -234,21 +234,27 @@ public interface BillRepository extends JpaRepository<BillEntity, Long> {
 
     // ── Accessible-project-IDs scoped queries ──
 
-    @Query("SELECT b FROM BillEntity b WHERE b.projectId IN :projectIds AND b.deletedAt IS NULL")
-    Page<BillEntity> findByAccessibleProjects(@Param("projectIds") List<String> projectIds, Pageable pageable);
-
-    @Query("SELECT b FROM BillEntity b WHERE b.groupId = :groupId AND b.projectId IN :projectIds AND b.deletedAt IS NULL")
-    Page<BillEntity> findByGroupIdAndAccessibleProjects(
-        @Param("groupId") String groupId,
+    @Query("SELECT b FROM BillEntity b WHERE b.projectId IN :projectIds AND " +
+           "(:groupId IS NULL OR b.groupId = :groupId) AND " +
+           "(:subGroupId IS NULL OR b.subGroupId = :subGroupId) AND " +
+           "(:status IS NULL OR :status = 'all' OR b.status = :status) AND " +
+           "(:vendorId IS NULL OR b.vendorId = :vendorId) AND " +
+           "(:poId IS NULL OR b.poId = :poId) AND " +
+           "(:search IS NULL OR :search = '' OR LOWER(b.billNo) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(COALESCE(b.billRefId, '')) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+           "EXISTS (SELECT v FROM VendorEntity v WHERE v.id = b.vendorId AND LOWER(v.name) LIKE LOWER(CONCAT('%', :search, '%')))) AND " +
+           "(:billDateFrom IS NULL OR b.billDate >= :billDateFrom) AND " +
+           "(:billDateTo IS NULL OR b.billDate <= :billDateTo) AND " +
+           "b.deletedAt IS NULL")
+    Page<BillEntity> findAccessibleWithFilters(
         @Param("projectIds") List<String> projectIds,
-        Pageable pageable
-    );
-
-    @Query("SELECT b FROM BillEntity b WHERE b.groupId = :groupId AND b.subGroupId = :subGroupId AND b.projectId IN :projectIds AND b.deletedAt IS NULL")
-    Page<BillEntity> findByGroupSubGroupAndAccessibleProjects(
         @Param("groupId") String groupId,
         @Param("subGroupId") String subGroupId,
-        @Param("projectIds") List<String> projectIds,
+        @Param("status") String status,
+        @Param("vendorId") Long vendorId,
+        @Param("poId") Long poId,
+        @Param("search") String search,
+        @Param("billDateFrom") java.time.LocalDate billDateFrom,
+        @Param("billDateTo") java.time.LocalDate billDateTo,
         Pageable pageable
     );
 

@@ -281,7 +281,8 @@ public class TenderEntity {
     @Column(name = "fee_beneficiary_ifsc", length = 20)
     private String feeBeneficiaryIfsc;
 
-    // linked project (UI indicator only for now; String to match the frontend)
+    // Linked project (projects.project_unique_id). Server-owned: written by OrderBookService
+    // when an order book for this tender's client creates its project.
     @Column(name = "project_id")
     private String projectId;
 

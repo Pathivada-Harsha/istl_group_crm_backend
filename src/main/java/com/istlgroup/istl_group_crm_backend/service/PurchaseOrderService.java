@@ -648,6 +648,7 @@ public Page<PurchaseOrderEntity> getPurchaseOrders(
                         .unitPrice(unitPrice)
                         .taxPercent(gst)
                         .make(itemData.get("make") != null ? itemData.get("make").toString() : null)
+                        .itemSource(BomProcurementGuard.normaliseSource(itemData.get("source")))
                         // Project BOM linkage. bomMatch is stamped non-null on every row a
                         // create path writes — a NULL bom_match is what marks a row as
                         // predating enforcement, and a brand-new row never qualifies.
@@ -816,6 +817,7 @@ public Page<PurchaseOrderEntity> getPurchaseOrders(
                         .unitPrice(unitPrice)
                         .taxPercent(gst)
                         .make(itemData.get("make") != null ? itemData.get("make").toString() : null)
+                        .itemSource(BomProcurementGuard.normaliseSource(itemData.get("source")))
                         // Project BOM linkage. bomMatch is stamped non-null on every row a
                         // create path writes — a NULL bom_match is what marks a row as
                         // predating enforcement, and a brand-new row never qualifies.
@@ -1328,6 +1330,7 @@ public Page<PurchaseOrderEntity> getPurchaseOrders(
                 poItem.setUnitPrice(unitPrice);
                 poItem.setTaxPercent(gst);
                 if (itemData.get("make") != null) poItem.setMake(itemData.get("make").toString());
+                poItem.setItemSource(BomProcurementGuard.normaliseSource(itemData.get("source")));
 
                 // Re-resolve the BOM link from the incoming payload rather than trusting the
                 // row that happened to sit at this position — line_no identity is positional,
@@ -1541,6 +1544,7 @@ public Page<PurchaseOrderEntity> getPurchaseOrders(
                     .taxPercent(qItem.getTaxPercent())
                     .deliverySchedule(qItem.getDeliveryLeadTime())
                     .make(qItem.getMake())
+                    .itemSource(BomProcurementGuard.SOURCE_QUOTATION)
                     .bomLineId(bomCheck.bomLineIdByLine().get(i + 1))
                     .bomItemId(qItem.getBomItemId())
                     .variantId(qItem.getVariantId())
@@ -1644,8 +1648,24 @@ public Page<PurchaseOrderEntity> getPurchaseOrders(
                 .map(level -> level <= 2)
                 .orElse(false);
     }
-    
- 
+
+    /**
+     * Stores the Work Order scope of work. Kept separate from the create/update
+     * methods so their long positional signatures don't grow. Blank text, or a PO
+     * that isn't a Work Order, stores null.
+     */
+    @Transactional
+    public void applyScopeOfWork(Long poId, String scopeOfWork) {
+        PurchaseOrderEntity po = purchaseOrderRepository.findById(poId)
+                .orElseThrow(() -> new RuntimeException("Purchase order not found: " + poId));
+        String text = scopeOfWork == null ? null : scopeOfWork.trim();
+        if (text != null && text.isEmpty()) text = null;
+        if (!"WORK_ORDER".equalsIgnoreCase(po.getDocumentType())) text = null;
+        if (java.util.Objects.equals(text, po.getScopeOfWork())) return;
+        po.setScopeOfWork(text);
+        purchaseOrderRepository.save(po);
+    }
+
  /**
   * Derives the document number based on type.
   * Purchase Orders keep the deterministic id-based scheme: PO-YYYY-NNNN (e.g. PO-2026-0042).

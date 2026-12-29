@@ -518,6 +518,8 @@ public class ProjectLeadSeedService {
             l.setSiteVisitField(src.getSiteVisitField());
             l.setDriverAttr(src.getDriverAttr());
             l.setAutoQty(src.getAutoQty());
+            l.setStandardBomId(src.getStandardBomId());
+            l.setStandardBomVersion(src.getStandardBomVersion());
             lines.add(l);
         }
         return lines;

@@ -102,6 +102,14 @@ public class LeadBomEntity {
     @Column(name = "template_version")
     private Integer templateVersion;
 
+    /** The standard BOM by capacity this line was copied from (lead_standard_bom.id), if any. */
+    @Column(name = "standard_bom_id")
+    private Long standardBomId;
+
+    /** That standard BOM's version at the moment it was copied. */
+    @Column(name = "standard_bom_version")
+    private Integer standardBomVersion;
+
     // ── Audit ────────────────────────────────────────────────────────────────
     @Column(name = "created_by")
     private Long createdBy;

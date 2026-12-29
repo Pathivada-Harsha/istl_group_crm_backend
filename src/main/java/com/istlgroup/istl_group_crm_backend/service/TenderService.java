@@ -83,6 +83,11 @@ public class TenderService {
         return toWrapper(findVisible(id, userId, userRole), true);
     }
 
+    /** For the tender's child services (e.g. performance securities): same visibility rule. */
+    public TenderEntity findVisibleTender(Long id, Long userId, String userRole) throws CustomException {
+        return findVisible(id, userId, userRole);
+    }
+
     // ── Visibility: the Clients rule, shared via RecordAccessPolicy ──────
     private TenderEntity findVisible(Long id, Long userId, String userRole) throws CustomException {
         TenderEntity t = tenderRepo.findByIdAndDeletedAtIsNull(id)
@@ -831,7 +836,8 @@ public class TenderService {
         t.setFeeBeneficiaryBank(clip(w.getFeeBeneficiaryBank(), 200));
         t.setFeeBeneficiaryAccount(clip(w.getFeeBeneficiaryAccount(), 60));
         t.setFeeBeneficiaryIfsc(clip(w.getFeeBeneficiaryIfsc(), 20));
-        t.setProjectId(w.getProjectId());
+        // projectId is server-owned: OrderBookService links it when the tender's order
+        // book creates a project. Not taken from the request, so a stale form can't unlink it.
     }
 
     private TenderWrapper toWrapper(TenderEntity t, boolean includeChildren) {
