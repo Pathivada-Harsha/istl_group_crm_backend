@@ -53,6 +53,7 @@ public class PurchaseOrderController {
     private final PurchaseOrderItemRepository purchaseOrderItemRepository;
     private final OrderBookItemCatalogueService catalogueService;
     private final ProjectRepository projectRepository;
+    private final com.istlgroup.istl_group_crm_backend.service.AuthorizedSignatoryService signatoryService;
     /**
      * GET /api/purchase-orders
      * Get all purchase orders with filters
@@ -208,6 +209,10 @@ public ResponseEntity<?> createPOFromQuotation(
                     .body(createErrorResponse("At least one item is required"));
         }
         
+        // Authorized Signatory is mandatory; validated BEFORE anything is written.
+        Long signatoryId = toLongOrNull(poRequest.get("authorizedSignatoryId"));
+        signatoryService.validateForPo(userId, signatoryId, null);
+
         // Create PO with custom data
         PurchaseOrderEntity po = purchaseOrderService.createPOFromQuotationWithCustomData(
             quotationId, 
@@ -231,6 +236,8 @@ public ResponseEntity<?> createPOFromQuotation(
         );
         purchaseOrderService.applyScopeOfWork(po.getId(), (String) poRequest.get("scopeOfWork"));
 
+        signatoryService.assignAfterWrite(userId, po.getId(), signatoryId);
+
         // Note: the service now links the PO to the quotation and sets the quotation status
         // (Partially Ordered / PO Created) based on remaining quantities — no separate call.
 
@@ -246,6 +253,10 @@ public ResponseEntity<?> createPOFromQuotation(
         
     } catch (BomEnforcementException e) {
         return bomConflict(e);
+    } catch (com.istlgroup.istl_group_crm_backend.customException.NotPermittedException e) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(createErrorResponse(e.getMessage()));
+    } catch (IllegalArgumentException e) {
+        return ResponseEntity.badRequest().body(createErrorResponse(e.getMessage()));
     } catch (Exception e) {
         log.error("Error creating PO from quotation", e);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
@@ -406,6 +417,11 @@ public ResponseEntity<?> createPurchaseOrder(
         String vendorCategory = (String) poRequest.get("vendorCategory");
         String vendorType = (String) poRequest.get("vendorType");
 
+        // Authorized Signatory is mandatory on new POs; validated (exists, active, eligible for the
+        // Group/Sub-Group, caller may assign) BEFORE anything is written.
+        Long signatoryId = toLongOrNull(poRequest.get("authorizedSignatoryId"));
+        signatoryService.validateForPo(userId, signatoryId, null);
+
         // Create PO
         PurchaseOrderEntity po = purchaseOrderService.createPOFromOrderBooks(
             userId,
@@ -429,6 +445,9 @@ public ResponseEntity<?> createPurchaseOrder(
         );
         purchaseOrderService.applyScopeOfWork(po.getId(), (String) poRequest.get("scopeOfWork"));
 
+        signatoryService.assignAfterWrite(userId, po.getId(), signatoryId);
+
+
         // Upsert manual items into catalogue for future autocomplete
         upsertItemsToCatalogue(itemsData);
 
@@ -444,6 +463,10 @@ public ResponseEntity<?> createPurchaseOrder(
         
     } catch (BomEnforcementException e) {
         return bomConflict(e);
+    } catch (com.istlgroup.istl_group_crm_backend.customException.NotPermittedException e) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(createErrorResponse(e.getMessage()));
+    } catch (IllegalArgumentException e) {
+        return ResponseEntity.badRequest().body(createErrorResponse(e.getMessage()));
     } catch (Exception e) {
         log.error("Error creating purchase order", e);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
@@ -524,6 +547,26 @@ public ResponseEntity<?> updatePurchaseOrder(
             }
         }
         
+        // Authorized Signatory: changeable only while Draft, only by users holding the assign
+        // permission, and always re-validated against the (possibly changed) Group/Sub-Group.
+        Long signatoryId = toLongOrNull(poRequest.get("authorizedSignatoryId"));
+        PurchaseOrderEntity before = purchaseOrderService.getPurchaseOrderById(id);
+        Long currentSignatoryId = before.getAuthorizedSignatoryId();
+        boolean signatoryLocked = signatoryService.isLocked(before);
+        boolean assignSignatory = false;
+        if (signatoryLocked) {
+            if (signatoryId != null && !signatoryId.equals(currentSignatoryId)) {
+                throw new com.istlgroup.istl_group_crm_backend.customException.NotPermittedException(
+                    "This PO has been issued; its authorized signatory can no longer be changed.");
+            }
+        } else {
+            Long effective = signatoryId != null ? signatoryId : currentSignatoryId;
+            if (effective != null) {
+                signatoryService.validateForPo(userId, effective, currentSignatoryId);
+                assignSignatory = signatoryId != null && !signatoryId.equals(currentSignatoryId);
+            }
+        }
+
         // Update PO
         PurchaseOrderEntity po = purchaseOrderService.updatePurchaseOrderWithItems(
             id,
@@ -547,6 +590,11 @@ public ResponseEntity<?> updatePurchaseOrder(
         if (poRequest.containsKey("scopeOfWork")) {
             purchaseOrderService.applyScopeOfWork(po.getId(), (String) poRequest.get("scopeOfWork"));
         }
+
+        if (assignSignatory) {
+            signatoryService.assignAfterWrite(userId, po.getId(), signatoryId);
+        }
+
 
         // Upsert manual items into catalogue for future autocomplete
         upsertItemsToCatalogue(itemsData);
@@ -574,6 +622,8 @@ public ResponseEntity<?> updatePurchaseOrder(
         // MUST precede the RuntimeException branch below, which would otherwise
         // flatten this to a 400 with only the summary message.
         return bomConflict(e);
+    } catch (com.istlgroup.istl_group_crm_backend.customException.NotPermittedException e) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(createErrorResponse(e.getMessage()));
     } catch (RuntimeException e) {
         log.error("Business logic error updating purchase order: {}", id, e);
         return ResponseEntity.badRequest()
@@ -820,6 +870,11 @@ public ResponseEntity<?> updatePurchaseOrder(
     // was served as user #1, and any caller could claim any role. Both now come from the
     // authenticated session; a request that cannot be attributed is 401, never guessed.
 
+    private static Long toLongOrNull(Object o) {
+        if (o == null || o.toString().isBlank()) return null;
+        try { return Long.parseLong(o.toString().trim()); } catch (NumberFormatException e) { return null; }
+    }
+
     private Long getUserIdFromRequest(HttpServletRequest request) {
         return actingUserService.requireUserId(request);
     }
@@ -970,13 +1025,16 @@ public ResponseEntity<?> updatePurchaseOrder(
     @PostMapping("/{id}/generate-document")
     public ResponseEntity<?> generatePODocument(
             @PathVariable Long id,
-            @RequestBody com.istlgroup.istl_group_crm_backend.wrapperClasses.PoDocumentRequest req
+            @RequestBody com.istlgroup.istl_group_crm_backend.wrapperClasses.PoDocumentRequest req,
+            HttpServletRequest request
     ) {
         try {
-            String filePath = purchaseOrderService.generateAndStorePoDocument(id, req);
+            String filePath = purchaseOrderService.generateAndStorePoDocument(id, getUserIdFromRequest(request), req);
             return ResponseEntity.ok(Map.of(
                     "message", "PO document generated successfully",
                     "filePath", filePath));
+        } catch (com.istlgroup.istl_group_crm_backend.customException.NotPermittedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
         } catch (RuntimeException e) {
             log.error("Error generating PO document for {}: {}", id, e.getMessage());
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));

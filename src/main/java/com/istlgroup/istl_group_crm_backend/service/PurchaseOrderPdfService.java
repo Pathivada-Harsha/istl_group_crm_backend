@@ -59,10 +59,6 @@ public class PurchaseOrderPdfService {
             "Sy.No.29,30,31,32, &33, kothaguda, serilingampally\n" +
             "Hyderabad-500084, Telangana, India.";
     private static final String COMPANY_GST = "GST: 36AAYCS6860P1Z2";
-    private static final String CONTACT_BLOCK =
-            "Contact person: Mr. G Sudhakar\n" +
-            "Email ID: sudhakar@sesolaenergy.com\n" +
-            "Phone: +91 9247598798";
     private static final String FOOTER_NAME = "SESOLA POWER PROJECTS PRIVATE LIMITED";
     private static final String FOOTER_ADDR =
             "8th Floor, Pranava Vaishnoi Business Park, Kothaguda Village, Serilingampally Mandal, Ranga Reddy District, Telangana India 500084";
@@ -204,10 +200,9 @@ public class PurchaseOrderPdfService {
         }
     }
 
-    /** List available stamp file names: the default plus any uploaded ones. */
+    /** List available stamp file names: uploaded ones only (the bundled SESOLA default is no longer offered). */
     public java.util.List<String> listStamps() {
         java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
-        names.add("sesola_stamp.png"); // bundled default, always offered first
         try {
             java.io.File dir = new java.io.File(STAMP_DIR);
             java.io.File[] files = dir.listFiles((d, n) -> n.toLowerCase().matches(".*\\.(png|jpg|jpeg)"));
@@ -288,7 +283,8 @@ public class PurchaseOrderPdfService {
         c1.add(p(defIfBlank(r.getCompanyGst(), COMPANY_GST), normal, 9));
         t.addCell(c1);
         Cell c2 = noBorder(new Cell()).setBorderBottom(div).setPadding(6);
-        c2.add(p(defIfBlank(r.getCompanyContact(), CONTACT_BLOCK), normal, 9));
+        // Contact block comes from the PO's authorized signatory (server-built); no hardcoded person.
+        c2.add(p(nz(r.getCompanyContact()), normal, 9));
         t.addCell(c2);
 
         // Row 2 — Vendor (To) | PO meta
@@ -493,22 +489,21 @@ public class PurchaseOrderPdfService {
 
         Cell left = noBorder(new Cell()).setPadding(2);
         left.add(p(COMPANY_NAME.replace(" PVT. LTD.", " PVT LTD"), bold, 9.5f));
-        // Company stamp sits between the company name and the signatory name.
-        String stampName = defIfBlank(r.getStampFileName(), "sesola_stamp.png");
-        byte[] stampBytes = loadAsset(stampName);
-        if (stampBytes == null && !"sesola_stamp.png".equals(stampName)) stampBytes = loadAsset("sesola_stamp.png");
-        if (stampBytes != null) {
+        // The selected authorized signatory's stamp/signature image sits where the old company stamp used to
+        // (between the company name and the signatory name), at the same size. There is no separate stamp any more.
+        if (r.getSignatureImage() != null && r.getSignatureImage().length > 0) {
             try {
-                Image stamp = new Image(ImageDataFactory.create(stampBytes));
-                stamp.scaleToFit(95, 95);
-                left.add(new Paragraph().add(stamp).setMarginTop(2).setMarginBottom(2));
-            } catch (Exception e) { log.warn("PO stamp failed to render: {}", e.getMessage()); left.add(new Paragraph("\n\n\n")); }
+                Image sig = new Image(ImageDataFactory.create(r.getSignatureImage()));
+                sig.scaleToFit(95, 95);
+                left.add(new Paragraph().add(sig).setMarginTop(2).setMarginBottom(2));
+            } catch (Exception e) { log.warn("PO signature failed to render: {}", e.getMessage()); left.add(new Paragraph("\n\n\n")); }
         } else {
-            left.add(new Paragraph("\n\n\n")); // space for a manual signature if no stamp
+            left.add(new Paragraph("\n\n\n")); // blank space for a manual signature
         }
-        left.add(p(nz(defIfBlank(r.getSignatoryName(), "G Sudhakar")), bold, 9.5f));
-        left.add(p(defIfBlank(r.getSignatoryTitle(), "Manager-Procurement"), bold, 9));
-        left.add(p(defIfBlank(r.getSignatoryPhone(), "+91-9247598798"), bold, 9));
+        left.add(p(nz(r.getSignatoryName()), bold, 9.5f));
+        left.add(p(nz(r.getSignatoryTitle()), bold, 9));
+        left.add(p(nz(r.getSignatoryPhone()), bold, 9));
+        if (notBlank(r.getSignatoryEmail())) left.add(p(r.getSignatoryEmail(), bold, 9));
         left.add(p("Authorized Signatory", bold, 9));
         t.addCell(left);
 

@@ -59,6 +59,30 @@ public class PurchaseOrderEntity {
     @Column(name = "po_doc_payload", columnDefinition = "LONGTEXT")
     private String poDocPayload;
 
+    // ── Authorized signatory (see AuthorizedSignatoryService) ────────────────
+    // id = live master reference; snapshot = what the PO actually prints. The snapshot is
+    // refreshed while the PO is Draft and frozen (signatory_frozen_at set) once it is issued.
+    @Column(name = "authorized_signatory_id")
+    private Long authorizedSignatoryId;
+
+    @Lob
+    @Column(name = "signatory_snapshot", columnDefinition = "LONGTEXT")
+    private String signatorySnapshot;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Lob
+    @Column(name = "signatory_signature_snapshot", columnDefinition = "MEDIUMBLOB")
+    private byte[] signatorySignatureSnapshot;
+
+    @Column(name = "signatory_frozen_at")
+    private LocalDateTime signatoryFrozenAt;
+
+    @Column(name = "signatory_assigned_by")
+    private Long signatoryAssignedBy;
+
+    @Column(name = "signatory_assigned_at")
+    private LocalDateTime signatoryAssignedAt;
+
     @Column(name = "vendor_name", nullable = false)
     private String vendorName;
     @Column(name = "vendor_id")  

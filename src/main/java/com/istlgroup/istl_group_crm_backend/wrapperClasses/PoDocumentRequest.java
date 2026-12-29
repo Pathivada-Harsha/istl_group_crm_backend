@@ -57,10 +57,18 @@ public class PoDocumentRequest {
     private String bankAccountNo;
     private String bankIfsc;
 
-    // Signatory (usually constant; overridable)
+    // Authorized signatory. The client may only say WHICH one (authorizedSignatoryId, optional —
+    // the PO's saved choice is used when absent). The fields below are filled by the server from the
+    // PO's signatory snapshot; anything a client sends for them is overwritten.
+    private Long authorizedSignatoryId;
     private String signatoryName;
     private String signatoryTitle;
     private String signatoryPhone;
+    private String signatoryEmail;
+
+    /** Signature image bytes (server-populated, never serialized or accepted from the client). */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private byte[] signatureImage;
 
     // ── Editable "from" (SESOLA) side — override the hardcoded defaults when supplied ──
     private String companyName;
