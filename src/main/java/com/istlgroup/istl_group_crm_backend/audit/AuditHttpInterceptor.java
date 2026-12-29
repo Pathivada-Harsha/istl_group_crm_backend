@@ -62,6 +62,7 @@ public class AuditHttpInterceptor implements HandlerInterceptor {
         MODULE_MAP.put("/order-book/scope-activities", new String[]{"ORDER_BOOK", "Scope Activity"});
         MODULE_MAP.put("/order-book",       new String[]{"ORDER_BOOK",   "Order"});
         MODULE_MAP.put("/purchase-orders",  new String[]{"PROCUREMENT",  "Purchase Order"});
+        MODULE_MAP.put("/authorized-signatories", new String[]{"PROCUREMENT", "Authorized Signatories"});
         MODULE_MAP.put("/vendors",          new String[]{"PROCUREMENT",  "Vendor"});
         MODULE_MAP.put("/vendor-advances",  new String[]{"PROCUREMENT",  "Vendor Advance"});
         MODULE_MAP.put("/inventory/items",  new String[]{"INVENTORY",    "Inventory Item"});

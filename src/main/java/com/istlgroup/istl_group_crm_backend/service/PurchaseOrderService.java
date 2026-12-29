@@ -48,6 +48,7 @@ public class PurchaseOrderService {
     private final VendorRepository vendorRepository;
     private final VendorService vendorService;
     private final BomProcurementGuard bomGuard;
+    private final AuthorizedSignatoryService signatoryService;
 
     /**
      * Enforcement mode for the project-BOM checks on purchase orders.
@@ -977,6 +978,7 @@ public Page<PurchaseOrderEntity> getPurchaseOrders(
 //        }
         
         log.info("Updated PO {} status from {} to {}", po.getPoNo(), oldStatus, newStatus);
+        signatoryService.freezeIfIssued(po);
         return purchaseOrderRepository.save(po);
     }
     
@@ -1113,6 +1115,7 @@ public Page<PurchaseOrderEntity> getPurchaseOrders(
             updateVendorStatsAfterDelivery(po);
         }
         
+        signatoryService.freezeIfIssued(po);
         return purchaseOrderRepository.save(po);
     }
     
@@ -1371,6 +1374,7 @@ public Page<PurchaseOrderEntity> getPurchaseOrders(
             po.setTotalItemsDelivered(totalDelivered);   // ← FIX: was hard-coded 0
             po.setItems(savedItems);
             
+            signatoryService.freezeIfIssued(po);
             PurchaseOrderEntity updated = purchaseOrderRepository.save(po);
 
             // ✅ Recalculate vendor stats from live PO data (guaranteed accuracy)
@@ -1919,12 +1923,14 @@ public Page<PurchaseOrderEntity> getPurchaseOrders(
      * PO's file BLOB (same slot used by uploads, so existing download routes serve it).
      */
     @Transactional
-    public String generateAndStorePoDocument(Long poId,
+    public String generateAndStorePoDocument(Long poId, Long actingUserId,
             com.istlgroup.istl_group_crm_backend.wrapperClasses.PoDocumentRequest req) {
         PurchaseOrderEntity po = purchaseOrderRepository.findById(poId)
                 .orElseThrow(() -> new RuntimeException("Purchase order not found: " + poId));
         try {
             if (req.getPoNo() == null || req.getPoNo().isBlank()) req.setPoNo(po.getPoNo());
+            // Signatory comes only from the PO (saved choice, or a permission-checked change while Draft).
+            signatoryService.applyToDocumentRequest(actingUserId, po, req);
             byte[] pdf = purchaseOrderPdfService.generate(req);
             String filePrefix = "WORK_ORDER".equalsIgnoreCase(po.getDocumentType()) ? "WO_" : "PO_";
             String fileName = filePrefix + (po.getPoNo() != null ? po.getPoNo().replaceAll("[^A-Za-z0-9._-]", "_") : poId) + ".pdf";
@@ -1942,6 +1948,8 @@ public Page<PurchaseOrderEntity> getPurchaseOrders(
             purchaseOrderRepository.save(po);
             log.info("Generated PO PDF for PO id={} ({} bytes)", poId, pdf.length);
             return "blob:" + poId;
+        } catch (com.istlgroup.istl_group_crm_backend.customException.NotPermittedException | IllegalArgumentException e) {
+            throw e;
         } catch (Exception e) {
             log.error("Failed to generate PO document for id={}", poId, e);
             throw new RuntimeException("Failed to generate PO document: " + e.getMessage());
