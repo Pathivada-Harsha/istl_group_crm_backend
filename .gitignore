@@ -37,7 +37,6 @@ build/
 *.zip
 target/
 
-echo *.zip >> .gitignore
-git add .gitignore
-git commit -m "ignore zip files"
-git push
+### JVM crash / replay logs ###
+hs_err_pid*.log
+replay_pid*.log
